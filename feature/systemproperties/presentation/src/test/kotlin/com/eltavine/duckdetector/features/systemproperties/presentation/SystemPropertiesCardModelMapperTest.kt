@@ -38,6 +38,113 @@ class SystemPropertiesCardModelMapperTest {
     private val mapper = SystemPropertiesCardModelMapper()
 
     @Test
+    fun `incomplete Build comparison reduces coverage despite successful property scans`() {
+        val report = SystemPropertiesReport.loading().copy(
+            stage = SystemPropertiesStage.READY,
+            propAreaAvailable = true,
+            mappedPropertyValuesAvailable = true,
+            buildPropertyConsistencyAvailable = false,
+            methods = listOf(SystemPropertiesMethodResult(
+                label = "Build property consistency",
+                summary = "1 of 2 fully checked",
+                outcome = SystemPropertiesMethodOutcome.SUPPORT,
+            )),
+        )
+        val model = mapper.map(report)
+
+        assertEquals(DetectionSeverity.INFO, model.status.severity)
+        assertTrue(model.verdict.contains("reduced coverage"))
+        assertTrue(model.methodRows.any {
+            it.label == "Build property consistency" && it.value == "1 of 2 fully checked"
+        })
+    }
+
+    @Test
+    fun `Build mismatch remains danger when another source is unavailable`() {
+        val detail = "Build.MODEL: Spoofed\nNative libc: Product\nMapped area: unavailable"
+        val report = SystemPropertiesReport.loading().copy(
+            stage = SystemPropertiesStage.READY,
+            propAreaAvailable = true,
+            mappedPropertyValuesAvailable = true,
+            buildPropertyConsistencyAvailable = false,
+            propertySignals = listOf(SystemPropertySignal(
+                property = "ro.product.model <> Build.MODEL",
+                description = "Build, libc and mapped property values disagree",
+                value = "Mismatch",
+                category = SystemPropertyCategory.PROPERTY_CONSISTENCY,
+                severity = SystemPropertySeverity.DANGER,
+                source = SystemPropertySource.BUILD,
+                detail = detail,
+            )),
+        )
+        val model = mapper.map(report)
+
+        assertEquals(DetectionSeverity.DANGER, model.status.severity)
+        assertEquals(detail, model.consistencyRows.single().detail)
+    }
+
+    @Test
+    fun `mapped property mismatch renders danger and its evidence`() {
+        val report = SystemPropertiesReport.loading().copy(
+            stage = SystemPropertiesStage.READY,
+            propAreaAvailable = true,
+            mappedPropertyValuesAvailable = true,
+            propertySignals = listOf(
+                SystemPropertySignal(
+                    property = "ro.product.model [prop area]",
+                    description = "Mapped property value differs from libc",
+                    value = "Mismatch",
+                    category = SystemPropertyCategory.PROPERTY_CONSISTENCY,
+                    severity = SystemPropertySeverity.DANGER,
+                    source = SystemPropertySource.NATIVE_LIBC,
+                    detail = "Mapped area: real model\nNative libc: fake model",
+                ),
+            ),
+            methods = listOf(
+                SystemPropertiesMethodResult(
+                    label = "Mapped property values",
+                    summary = "1 mismatch(es)",
+                    outcome = SystemPropertiesMethodOutcome.DANGER,
+                ),
+            ),
+        )
+
+        val model = mapper.map(report)
+
+        assertEquals(DetectionSeverity.DANGER, model.status.severity)
+        assertTrue(model.summary.contains("property memory inconsistencies"))
+        assertTrue(model.consistencyRows.any { it.label == "ro.product.model [prop area]" })
+        assertTrue(model.methodRows.any {
+            it.label == "Mapped property values" && it.status.severity == DetectionSeverity.DANGER
+        })
+    }
+
+    @Test
+    fun `unavailable mapped values keep ready report at support despite layout coverage`() {
+        val report = SystemPropertiesReport.loading().copy(
+            stage = SystemPropertiesStage.READY,
+            propAreaAvailable = true,
+            mappedPropertyValuesAvailable = false,
+            methods = listOf(
+                SystemPropertiesMethodResult(
+                    label = "Mapped property values",
+                    summary = "Unavailable",
+                    outcome = SystemPropertiesMethodOutcome.SUPPORT,
+                ),
+            ),
+        )
+
+        val model = mapper.map(report)
+
+        assertEquals(DetectionSeverity.INFO, model.status.severity)
+        assertTrue(model.verdict.contains("reduced coverage", ignoreCase = true))
+        assertTrue(model.summary.contains("some property checks were incomplete"))
+        assertTrue(model.methodRows.any {
+            it.label == "Mapped property values" && it.value == "Unavailable"
+        })
+    }
+
+    @Test
     fun `prop area method and scan rows are rendered`() {
         val report = SystemPropertiesReport(
             stage = SystemPropertiesStage.READY,

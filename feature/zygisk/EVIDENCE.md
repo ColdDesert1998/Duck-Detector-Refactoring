@@ -2,9 +2,27 @@
 
 Status: reviewed
 
-The Zygisk detector asks whether code injected through zygote (Zygisk, Zygisk Next, ReZygisk, NeoZygisk) left traces in this app process. Strong traces point at injection; heuristic traces need corroboration.
+The Zygisk detector asks whether code injected through zygote (Zygisk, Zygisk Next, ReZygisk, NeoZygisk) left traces in this app process. Strong traces point at injection; heuristic traces need corroboration. It also reports init and zygote ptrace evidence without identifying the tracer or an injection framework.
 
 ## Signals
+
+### System-process ptrace through crash_dump I/O
+
+- Observable signal: two runs for init or the app's parent zygote produce the same read count, with a unique fit requiring at least one traced thread after local control and thread calibration.
+- Producing subsystem: AOSP debuggerd/crash_dump's EPERM path and Android kernel task I/O accounting at child reaping.
+- Mechanism: a plain isolated service starts a subreaper coordinator, an untraced non-dumpable baseline and a traced baseline. After reaping each outer crash_dump, it measures its own syscr before and after reaping the adopted inner process. The first snapshot contributes one read and is subtracted. The traced control must add exactly two reads; two runs against the service's untraced threads calibrate the additional-thread cost. The exact thread IDs must remain unchanged and both calibration counts must match. Both target processes are classified independently. See [the paths, sources and limits](SYSTEM_PTRACE_IO.md).
+- References: [AOSP Android 10 crash_dump.cpp, lines 75–99](https://android.googlesource.com/platform/system/core/+/android10-release/debuggerd/crash_dump.cpp#75); [Android 16 crash_dump.cpp, lines 100–124 and 560–727](https://android.googlesource.com/platform/system/core/+/android16-release/debuggerd/crash_dump.cpp#100); [ACK android15-6.6 kernel/exit.c, lines 1202–1203](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/kernel/exit.c#1202); [ACK fs/proc/base.c, lines 3049–3088](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/fs/proc/base.c#3049); [Android isolated service contract](https://developer.android.com/guide/topics/manifest/service-element#isolated).
+- Applicability: Android 10+, with the system crash_dump matching the process ABI, a plain isolated UID retaining readproc GID 3009, successful controls, and an integer per-thread calibration. Android 10–11 use /system/bin; Android 12+ use the runtime APEX. API 37 adds the parent-PID argument. No fixed read-count fallback is used. Device and vendor behavior still needs runtime validation.
+- Visibility limits: no other process's I/O counters or logcat are read. The zygote target is the common parent of the app and its isolated service, not both ABI zygotes. Permission changes, unsupported accounting, service/native failures, timeout, calibration failure, unstable samples, missing samples and non-unique fits remain informational. A possible thread count above 64 is not classified. Thread sets can change between snapshots; an unreadable, empty or unusually long tracer cmdline can break the extra-two-reads model.
+- Result states: ptrace evidence detected (DANGER/red), no ptrace evidence under the calibrated model, unavailable, unsupported, failed control, failed calibration, unstable read count, no unique fit. A valid hit remains red if the other target is unavailable.
+- Interpretation: red means a unique traced-thread fit under the verified local controls, not direct access to the target's TracerPid and not identification of KernelSU, APatch, Magisk or another tracer. Authorized tracing can also produce the signal. Stable target-specific read failures can fit a traced solution even without a tracer; repeated local calibration cannot exclude this false-positive case. A zero-traced fit does not prove no tracer exists. No root-family flag is set by this probe.
+- Cleanup: waits are bounded and never assume the app can signal crash_dump across SELinux domains. Normal completion closes the controls' stop pipe and reaps children before reporting. Parent-death signals cover the coordinator and controls. Unbind kills the single-use service, whose death makes ActivityManager clear its cgroup, including remaining crash_dump children. This framework cleanup is asynchronous and depends on the device retaining the reviewed AOSP behavior.
+- Validation before the move from Native Root: all 20 domain, payload and presentation regression cases passed on 2026-11-29. The Debug APK built with the pinned toolchain for arm64-v8a, armeabi-v7a, x86 and x86_64, and its signature verified. Static repository guards and native syntax inspection also passed. Separate WSL Python/ctypes experiments cover control EOF/reaping, coordinator death and the parent-death setup race; they do not run the Android implementation. The move to Zygisk preserves the native sampling and cleanup code; it has not been compiled or tested on a device. Full-suite tests and lint were not run.
+
+
+- Readproc precondition: the I/O service keeps its own typed group check and skips calibration when readproc is missing or unknown. This only reduces I/O coverage here. The independent yellow group warning belongs to LSPosed's existing Zygote permissions method, which queries the shared isolated helper.
+
+- Migration validation: all seven repository static guards passed, including JNI and native ownership checks. Sampling, cleanup, payload parsing and classification match the previous local implementation after package/JNI renaming. The 24 focused test cases include Zygisk coverage and count regressions; they were not executed after the move.
 
 ### Linker and namespace integrity
 

@@ -64,6 +64,10 @@ data class SystemPropertiesReport(
     val errorMessage: String? = null,
     /** Diagnostic only: the status, verdict and review counts never read it. */
     val propertyAreaMtimes: List<PropertyAreaMtime> = emptyList(),
+    // Null means this snapshot did not run the mapped value check
+    val mappedPropertyValuesAvailable: Boolean? = null,
+    // Null means this snapshot did not run the Build property consistency check
+    val buildPropertyConsistencyAvailable: Boolean? = null,
 ) {
     val signals: List<SystemPropertySignal>
         get() = propertySignals + propAreaSignals

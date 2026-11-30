@@ -25,6 +25,8 @@ import com.eltavine.duckdetector.features.zygisk.data.fdtrap.ZygiskFdTrapNativeB
 import com.eltavine.duckdetector.features.zygisk.data.native.ZygiskNativeBridge
 import com.eltavine.duckdetector.features.zygisk.data.native.ZygiskNativeSnapshot
 import com.eltavine.duckdetector.features.zygisk.data.native.ZygiskNativeTrace
+import com.eltavine.duckdetector.features.zygisk.data.ptraceio.SystemPtraceProbe
+import com.eltavine.duckdetector.features.zygisk.domain.SystemPtraceObservation
 import com.eltavine.duckdetector.features.zygisk.domain.ZygiskMethod
 import com.eltavine.duckdetector.features.zygisk.domain.ZygiskMethodOutcome
 import com.eltavine.duckdetector.features.zygisk.domain.ZygiskMethodResult
@@ -37,12 +39,14 @@ import com.eltavine.duckdetector.features.zygisk.domain.ZygiskStage
 import com.eltavine.duckdetector.features.zygisk.domain.ZygiskAtexitState
 import kotlinx.coroutines.Dispatchers
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
 
 class ZygiskRepository(
     context: Context,
     private val nativeBridge: ZygiskNativeBridge = ZygiskNativeBridge(),
     private val fdTrapManager: ZygiskFdTrapManager = ZygiskFdTrapManager(),
+    private val systemPtraceProbe: SystemPtraceProbe = SystemPtraceProbe(context.applicationContext),
 ) : DetectorScanner<ZygiskReport> {
 
     private val appContext = context.applicationContext
@@ -61,8 +65,10 @@ class ZygiskRepository(
             buildReport(
                 fdTrap = fdTrap,
                 snapshot = snapshot,
+                systemPtrace = systemPtraceProbe.collect(),
             )
         }.getOrElse { throwable ->
+            if (throwable is CancellationException) throw throwable
             ZygiskReport.failed(throwable.message ?: "Zygisk scan failed.")
         }
     }
@@ -70,6 +76,7 @@ class ZygiskRepository(
     private fun buildReport(
         fdTrap: ZygiskFdTrapDetectionResult,
         snapshot: ZygiskNativeSnapshot,
+        systemPtrace: SystemPtraceObservation,
     ): ZygiskReport {
         val signals = buildSignals(fdTrap, snapshot)
         return ZygiskReport(
@@ -78,6 +85,7 @@ class ZygiskRepository(
             fdTrapDetected = fdTrap.detected,
             nativeAvailable = snapshot.available,
             atexitTable = snapshot.atexitTable,
+            systemPtrace = systemPtrace,
             heapAvailable = snapshot.heapAvailable,
             nativeStrongHitCount = snapshot.strongHitCount,
             heuristicHitCount = snapshot.heuristicHitCount,

@@ -1,4 +1,7 @@
 duckdetector_native_unit(duckdetector_zygisk
+    ptrace_io/crash_run.c
+    ptrace_io/coordinator.c
+    ptrace_io/native_bridge.cpp
     common/codec.cpp
     probes/fd_trap.cpp
     probes/environment_probe.cpp

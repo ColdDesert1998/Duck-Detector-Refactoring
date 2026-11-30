@@ -8,10 +8,10 @@ The TEE detector asks whether this device's hardware-backed keystore behaves lik
 
 ### Attestation chain and RootOfTrust
 
-- Observable signal: the attestation certificate chain of a freshly generated key and the fields of its attestation extension. The rows are Local chain, Trust root, Chain layout, Root fingerprint, RKP, RKP manufacturer, CRL, Tier, Challenge, Verified boot, Boot consistency, Versions (OS, vendor and boot patch levels), Device IDs, Key properties, User auth, Application and Module hash.
+- Observable signal: the attestation certificate chain of a freshly generated key and the fields of its attestation extension. The rows are Local chain, Trust root, Chain layout, Certificate validity (when expired or not-yet-valid certificates are observed), Root fingerprint, RKP, RKP manufacturer, CRL, Tier, Challenge, Verified boot, Boot consistency, Versions (OS, vendor and boot patch levels), Device IDs, Key properties, User auth, Application and Module hash.
 - Producing subsystem: KeyMint in the TEE or StrongBox, reached through keystore2, which also appends the RKP or factory certificates.
-- Mechanism: the attestation extension carries a KeyDescription whose RootOfTrust holds deviceLocked, verifiedBootState and verifiedBootHash; the chain must verify up to a Google or known root and not appear in Google's revocation list.
-- References: hardware/interfaces security/keymint/aidl KeyCreationResult.aidl (KeyDescription and RootOfTrust schema).
+- Mechanism: the attestation extension carries a KeyDescription whose RootOfTrust holds deviceLocked, verifiedBootState and verifiedBootHash; the chain must verify up to a Google or known root and not appear in Google's revocation list. Per [Android Key Attestation — Expired factory keys](https://developer.android.com/privacy-and-security/security-key-attestation#expired_factory_keys) and Google's `android/keyattestation` verifier, expired non-leaf certificates in a signature-verified, non-RKP chain terminating at Google's legacy factory root (`SERIALNUMBER=f92009e853b6b045`) are surfaced as an informational `Certificate validity` note without raising a review verdict or tamper score, while RKP certificate expiration, leaf expiration and not-yet-valid certificates remain enforced `WARN` policy review signals.
+- References: hardware/interfaces security/keymint/aidl KeyCreationResult.aidl (KeyDescription and RootOfTrust schema); [Android Key Attestation — Expired factory keys](https://developer.android.com/privacy-and-security/security-key-attestation#expired_factory_keys); Google `android/keyattestation` `KeyAttestationCertPathValidator.kt`.
 - Applicability: KeyMint devices on Android 12 and later, and Keymaster 4 devices behind keystore2's compatibility layer; StrongBox only where advertised.
 - Visibility limits: the chain is whatever keystore2 returns to this app, so a process that intercepts keystore2 can substitute it; revocation is checked online only with the user's consent and otherwise against the bundled list.
 - Result states: consistent, suspicious, tampered, broken (no hardware-backed trust), inconclusive.
@@ -38,6 +38,8 @@ The TEE detector asks whether this device's hardware-backed keystore behaves lik
 - Visibility limits: local chain validation can be intercepted on a compromised OS. `MANUFACTURER_FOR_ATTESTATION` may intentionally differ from `ro.product.manufacturer`; Build's public manufacturer and `ro.product.manufacturer` are two access paths to the same property, not independent evidence. A mismatch does not by itself establish which source changed.
 - Result states: all available values agree, at least one pair differs, partial comparison, no pair available.
 - Interpretation: report which pair differs and the original values. A match is not proof that any source is genuine.
+
+The hidden Build field reader is shared through the systemproperties capability. Build/libc/mapped property consistency is evaluated separately by [System Properties](../systemproperties/EVIDENCE.md#build-libc-and-mapped-property-consistency); this RKP check retains the four certificate-related sources above.
 
 ### RKP provisioning build metadata
 

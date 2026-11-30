@@ -37,7 +37,8 @@ internal fun buildSignalRows(
         ZygiskStage.FAILED -> placeholderSignalRows(DetectorStatus.info(InfoKind.ERROR), "Error")
 
         ZygiskStage.READY -> {
-            if (report.signals.isEmpty()) {
+            val ptraceRows = systemPtraceRows(report.systemPtrace).filter { it.status == DetectorStatus.danger() }
+            if (report.signals.isEmpty() && ptraceRows.isEmpty()) {
                 listOf(
                     ZygiskDetailRowModel(
                         label = "Signals",
@@ -55,7 +56,7 @@ internal fun buildSignalRows(
                     ),
                 )
             } else {
-                report.signals.map(::signalRow)
+                ptraceRows + report.signals.map(::signalRow)
             }
         }
     }
