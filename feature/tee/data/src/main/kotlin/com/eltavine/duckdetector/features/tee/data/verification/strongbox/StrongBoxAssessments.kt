@@ -20,10 +20,10 @@ package com.eltavine.duckdetector.features.tee.data.verification.strongbox
 import android.security.keystore.KeyInfo
 import android.security.keystore.StrongBoxUnavailableException
 import com.eltavine.duckdetector.capability.attestation.domain.TeeTier
-import java.security.cert.X509Certificate
-import org.bouncycastle.asn1.x500.X500Name
 import java.security.InvalidAlgorithmParameterException
 import java.security.ProviderException
+import java.security.cert.X509Certificate
+import org.bouncycastle.asn1.x500.X500Name
 
 /**
  * Classifies a StrongBox key generation attempt by which layer refused it, from what it threw.
@@ -98,25 +98,28 @@ internal data class StrongBoxAttestationAssessment(
     val warning: String? = null,
 )
 
+/**
+ * CTS Subject consistency is independent of shared chain authorization and is not hardware identity.
+ */
 internal fun assessStrongBoxIntermediateSubject(
     chain: List<X509Certificate>,
 ): StrongBoxAttestationAssessment {
-    if (chain.isEmpty()) {
+    if (chain.size < 2) {
         return StrongBoxAttestationAssessment(
-            warning = "StrongBox attestation certificate chain was unavailable, so its intermediate subject could not be checked.",
+            warning = "StrongBox attestation certificate chain was unavailable or incomplete, so its intermediate subject could not be checked.",
         )
     }
 
+    // CTS checks the whole intermediate Subject, not only its organization. Keep this independent
+    // of issuance constraints: a structurally valid TEE issuer chain is not a StrongBox chain.
     val intermediateSubjects = chain.drop(1).dropLast(1).map {
         it.subjectX500Principal.encoded
     }
     return if (hasStrongBoxIntermediateSubjectMarker(intermediateSubjects)) {
         StrongBoxAttestationAssessment()
-    } else {
-        StrongBoxAttestationAssessment(
-            hardFailure = "StrongBox attestation chain had no intermediate certificate subject containing StrongBox.",
-        )
-    }
+    } else StrongBoxAttestationAssessment(
+        hardFailure = "StrongBox attestation chain had no intermediate certificate subject containing StrongBox.",
+    )
 }
 
 internal fun hasStrongBoxIntermediateSubjectMarker(subjects: List<ByteArray>): Boolean =

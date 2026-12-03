@@ -19,10 +19,10 @@ The SELinux detector asks whether SELinux is enforcing for this app, whether the
 
 ### Dirty policy rules
 
-- Observable signal: whether the loaded policy allows edges stock policy denies, such as untrusted_app to magisk binder call or system_server execmem.
+- Observable signal: whether the loaded policy allows edges stock policy denies, such as untrusted_app to magisk binder call, system_server execmem, or `zygote -> system_lib_file:file execmod`.
 - Producing subsystem: the loaded SELinux policy, queried through an app_zygote access oracle.
 - Mechanism: the capability asks security_compute_av style questions from app_zygote, with a control edge stock policy allows and one it denies to prove the oracle answers.
-- References: system/sepolicy private/app_neverallows.te and the domain .te files for the stock expectations; capability/selinuxpolicy/EVIDENCE.md for the oracle.
+- References: system/sepolicy private/app_neverallows.te, public/domain.te (`neverallow { domain -untrusted_app_25 -untrusted_app_27 } file_type:file execmod`), and the domain .te files for the stock expectations; capability/selinuxpolicy/EVIDENCE.md for the oracle and pinned BreZygisk/ReZygisk `sepolicy.rule` sources.
 - Applicability: Android releases whose app_zygote can reach the oracle; see the capability record.
 - Visibility limits: an oracle that fails its own controls is untrusted; its answers are shown at lower confidence.
 - Result states: rule present, not observed, untrusted oracle, unavailable.
@@ -30,14 +30,14 @@ The SELinux detector asks whether SELinux is enforcing for this app, whether the
 
 ### Context validity
 
-- Observable signal: whether root-tool contexts are valid in the loaded policy, and the native and Java app_zygote tracks that carry the checks.
+- Observable signal: whether non-stock root-tool or Zygisk contexts (including custom file types such as `u:object_r:zygisk_file:s0` and `u:object_r:yukizygisk_file:s0`) are valid in the loaded policy, and the native and Java app_zygote tracks that carry the checks.
 - Producing subsystem: the loaded SELinux policy, queried by the selinuxpolicy capability's carriers.
-- Mechanism: a context is valid only if the loaded policy defines it, so a root-tool domain's validity shows the policy was extended.
-- References: kernel/common security/selinux/selinuxfs.c (sel_write_context); capability/selinuxpolicy/EVIDENCE.md.
+- Mechanism: a context is valid only if the loaded policy defines its type, so non-AOSP root-tool domains and module-injected Zygisk file types show the policy was extended even when kernel-level SELinux hiding masks only `ksu` and `ksu_file`.
+- References: kernel/common security/selinux/selinuxfs.c (sel_write_context); system/sepolicy for stock types; capability/selinuxpolicy/EVIDENCE.md for the pinned ReZygisk, NeoZygisk and YukiZygisk `sepolicy.rule` sources.
 - Applicability: where a carrier can start.
-- Visibility limits: a carrier that cannot start leaves the check unavailable.
+- Visibility limits: a carrier that cannot start leaves the check unavailable; frameworks that label control sockets with built-in AOSP types such as `zygote_socket` instead of adding custom types do not trigger this signal.
 - Result states: clean, valid root context, unavailable.
-- Interpretation: a valid root-tool context is supporting evidence of a modified policy.
+- Interpretation: a valid non-stock root or Zygisk context is supporting evidence of a modified policy, not identification of a specific framework.
 
 ### xxksu SELinuxFS ignored fourth-field access transaction probe
 
@@ -407,3 +407,7 @@ and candidate errors, child outcome and preload capture age on each stock/modifi
 ## Known gaps
 
 - The policy notes pick their severity by matching the note text; see docs/architecture/follow-ups.md.
+
+### Ordinary detector process domain
+
+NativeTest checker.cpp AntiDebug checks that /proc/self/attr/current starts with u:r:untrusted_app. AOSP system/sepolicy/private/seapp_contexts has target-SDK-specific untrusted_app domains for ordinary installed apps, but also legitimate platform, privileged, isolated and instant-app domains. Apply the original prefix predicate to the standalone ordinary detector APK; do not impose it on arbitrary SDK hosts. Unexpected ordinary-app domains are strong diagnostic anomalies independent of the observed enforcing mode, not proof of a particular root framework. Failed context reads remain unavailable, and a labelled context alone does not prove enforcement.

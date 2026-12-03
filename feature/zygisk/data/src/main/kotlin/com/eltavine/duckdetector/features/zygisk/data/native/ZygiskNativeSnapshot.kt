@@ -27,10 +27,30 @@ data class ZygiskNativeTrace(
     val detail: String,
 )
 
+enum class ZygiskSolistAccountingState {
+    NOT_EVALUATED,
+    EVALUATED,
+    PARTIAL,
+    UNAVAILABLE,
+}
+
+data class ZygiskSolistAccountingObservation(
+    val state: ZygiskSolistAccountingState = ZygiskSolistAccountingState.NOT_EVALUATED,
+    val countersEvaluated: Boolean = false,
+    val allocatorEvaluated: Boolean = false,
+    val dlpiAdds: Long = 0L,
+    val dlpiSubs: Long = 0L,
+    val observedEntries: Int = 0,
+    val matchedBlocks: Int = 0,
+    val unfilledHoles: Long = 0L,
+    val reclaimedBlocks: Long = 0L,
+    val reason: String = "",
+)
+
 data class ZygiskNativeSnapshot(
     val available: Boolean = false,
     val heapAvailable: Boolean = false,
-    val tracerPid: Int = 0,
+    val tracerPid: Int = -1,
     val strongHitCount: Int = 0,
     val heuristicHitCount: Int = 0,
     val solistHitCount: Int = 0,
@@ -49,4 +69,5 @@ data class ZygiskNativeSnapshot(
      */
     val collection: NativeCollectionStatus = NativeCollectionStatus.Collected,
     val atexitTable: ZygiskAtexitObservation = ZygiskAtexitObservation(),
+    val solistAccounting: ZygiskSolistAccountingObservation = ZygiskSolistAccountingObservation(),
 )

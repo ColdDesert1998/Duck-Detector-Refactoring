@@ -54,7 +54,7 @@ internal fun chainLayoutLevel(artifacts: TeeScanArtifacts): TeeSignalLevel = whe
 }
 
 internal fun challengeLevel(snapshot: AttestationSnapshot): TeeSignalLevel = when {
-    snapshot.trustedAttestationIndex == null -> TeeSignalLevel.INFO
+    snapshot.trustedAttestationIndex == null || snapshot.errorMessage != null -> TeeSignalLevel.INFO
     snapshot.challengeVerified -> TeeSignalLevel.PASS
     else -> TeeSignalLevel.FAIL
 }
@@ -68,6 +68,8 @@ internal fun bootSignalLevel(artifacts: TeeScanArtifacts): TeeSignalLevel {
     val root = artifacts.snapshot.rootOfTrust
     return when {
         artifacts.bootConsistency.hasHardAnomaly -> TeeSignalLevel.FAIL
+        artifacts.isolatedVbmeta.state == IsolatedVbmetaState.MISMATCH -> TeeSignalLevel.WARN
+        artifacts.isolatedVbmeta.state == IsolatedVbmetaState.UNAVAILABLE -> TeeSignalLevel.INFO
         root == null -> TeeSignalLevel.INFO
         !artifacts.bootConsistency.runtimePropsAvailable -> TeeSignalLevel.INFO
         artifacts.bootConsistency.runtimeComparisonPerformed -> TeeSignalLevel.PASS
@@ -82,16 +84,14 @@ internal fun deviceInfoLevel(snapshot: AttestationSnapshot): TeeSignalLevel {
 }
 
 internal fun trustLevel(artifacts: TeeScanArtifacts): TeeSignalLevel = when {
-    !artifacts.trust.chainSignatureValid -> TeeSignalLevel.FAIL
-    hasLocalTrustReviewSignals(artifacts) -> TeeSignalLevel.WARN
+    !certificatePathsVerified(artifacts) -> TeeSignalLevel.FAIL
     normalizeTrustRoot(artifacts.trust.trustRoot) == TeeTrustRoot.GOOGLE -> TeeSignalLevel.PASS
     normalizeTrustRoot(artifacts.trust.trustRoot) == TeeTrustRoot.AOSP -> TeeSignalLevel.WARN
     else -> TeeSignalLevel.INFO
 }
 
 internal fun rkpDisplayLevel(artifacts: TeeScanArtifacts): TeeSignalLevel = when {
-    artifacts.rkp.provisioned && !artifacts.trust.chainSignatureValid -> TeeSignalLevel.FAIL
-    artifacts.rkp.provisioned && hasLocalTrustReviewSignals(artifacts) -> TeeSignalLevel.WARN
+    artifacts.rkp.provisioned && !mainCertificatePathVerified(artifacts) -> TeeSignalLevel.FAIL
     artifacts.rkp.provisioned -> TeeSignalLevel.PASS
     artifacts.rkp.consistencyIssue != null -> TeeSignalLevel.WARN
     else -> TeeSignalLevel.INFO
@@ -187,8 +187,6 @@ internal fun supplementaryReviewLevel(indicators: List<TeeEvidenceItem>): TeeSig
 }
 
 internal fun localTrustChainLevel(artifacts: TeeScanArtifacts): TeeSignalLevel = when {
-    artifacts.trust.chainLength == 0 -> TeeSignalLevel.INFO
-    !artifacts.trust.chainSignatureValid -> TeeSignalLevel.FAIL
-    hasLocalTrustReviewSignals(artifacts) -> TeeSignalLevel.WARN
+    !certificatePathsVerified(artifacts) -> TeeSignalLevel.FAIL
     else -> TeeSignalLevel.PASS
 }

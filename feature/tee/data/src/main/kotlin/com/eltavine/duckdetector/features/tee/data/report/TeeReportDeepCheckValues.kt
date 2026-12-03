@@ -56,9 +56,10 @@ internal fun operationErrorPathValue(artifacts: TeeScanArtifacts): String {
 
 internal fun pruningValue(artifacts: TeeScanArtifacts): String {
     return if (artifacts.pruning.operationsCreated == 0) {
-        "Skipped"
+        "Unavailable • ${artifacts.pruning.detail}"
     } else {
-        "${artifacts.pruning.invalidatedOperations}/${artifacts.pruning.operationsCreated} invalidated"
+        "${artifacts.pruning.invalidatedOperations}/${artifacts.pruning.operationsCreated} failed • " +
+            (if (artifacts.pruning.suspicious) "No operation invalidation observed • " else "") + artifacts.pruning.detail
     }
 }
 
@@ -108,13 +109,7 @@ internal fun strongBoxFact(artifacts: TeeScanArtifacts): TeeEvidenceItem = fact(
 internal fun strongBoxValue(artifacts: TeeScanArtifacts): String {
     val strongBox = artifacts.strongBox
     val binder = strongBox.binderObservation
-    val binderFailure = binder?.takeIf { it.failed }?.let {
-        if (strongBox.available && !it.missingSystemFeature) {
-            "A StrongBox key was observed. The Keystore2 query also failed during this scan."
-        } else {
-            it.summary
-        }
-    }
+    val binderFailure = binder?.takeIf { it.failed }?.summary
     strongBox.hardFailures.firstOrNull()?.let { failure ->
         return listOfNotNull(failure, binderFailure).joinToString(" • ")
     }
@@ -143,10 +138,7 @@ internal fun strongBoxValue(artifacts: TeeScanArtifacts): String {
         !strongBox.advertised -> "Not advertised"
         else -> "Skipped"
     }
-    // Warnings follow the state instead of replacing it. They are INFO-level notes here, and a
-    // working StrongBox that signed quickly is still a working StrongBox, so leading with the
-    // note used to hide both availability and the reported key level. All of them are kept
-    // because showing only the first dropped the rest.
+    // Keep availability and the key level visible before the informational notes.
     return (listOf(state) + strongBox.warnings).joinToString(" • ")
 }
 

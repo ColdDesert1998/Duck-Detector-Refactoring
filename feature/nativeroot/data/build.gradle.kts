@@ -30,6 +30,7 @@ dependencies {
     api(project(":core:detector"))
     api(project(":core:native"))
     implementation(project(":core:platform"))
+    implementation(project(":core:scan"))
     api(project(":feature:nativeroot:domain"))
     implementation(libs.hiddenapibypass)
     api(libs.kotlinx.coroutines.android)
@@ -67,3 +68,10 @@ val kernelSuWrapperLeakHostTest by tasks.registering(Exec::class) {
     commandLine("python3", layout.projectDirectory.file("src/test/native/test_ksu_wrapper_leak_probe.py").asFile)
 }
 tasks.named("unitTest") { dependsOn(kernelSuWrapperLeakHostTest) }
+
+val kernelSuSyscallTimingHostTest = tasks.register<Exec>("kernelSuSyscallTimingHostTest") {
+    group = "verification"
+    description = "Checks the independent faccessat/fchownat rank comparator against strict NativeTest-style bounds."
+    commandLine("python3", layout.projectDirectory.file("src/test/native/test_ksu_syscall_timing_compare.py").asFile)
+}
+tasks.named("unitTest") { dependsOn(kernelSuSyscallTimingHostTest) }

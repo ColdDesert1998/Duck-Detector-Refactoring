@@ -27,6 +27,7 @@ dependencies {
     api(project(":capability:attestation:data"))
     api(project(":capability:attestation:domain"))
     implementation(project(":capability:systemproperties:data"))
+    implementation(project(":capability:helperprocess:data"))
     api(project(":core:detector"))
     api(project(":core:native"))
     implementation(project(":core:platform"))
@@ -39,4 +40,6 @@ dependencies {
     implementation(libs.cbor)
     implementation(libs.soter.core)
     testImplementation(project(":core:evidence"))
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

@@ -384,7 +384,7 @@ filter stack, not an implementation of the concealment countermeasures named in 
   hooks the caller-filtered AppsFilter entry. This is a conditional mechanism reference, not an
   observed HMA-positive result. Android 13/14 r1 still select PermissionManagerServiceImpl and do
   not establish this same observation model; API 38 and later remain unsupported pending review.
-- Applicability: API 35–37, ordinary caller UID, this Android user's app IDs 10000–19999, full normal
+- Applicability: API 35–37 below full SDK 37.2, ordinary caller UID, this Android user's app IDs 10000–19999, full normal
   package visibility and reviewed non-instant permission definitions. No target process, target
   package name or requested probe permission is required. There is a 1 s collection budget and a
   16-candidate verification bound. Synchronous Binder calls cannot be interrupted by that budget;
@@ -398,14 +398,18 @@ filter stack, not an implementation of the concealment countermeasures named in 
 - Result states: consistent in evaluated scope, experimental discrepancy, partial, permission limited,
   unavailable, unsupported and inconclusive. Failed final controls discard all foreign UID claims.
   Per-UID permission names, evaluated prefix and verification limits remain visible in the report.
-- Interpretation: experimental discrepancies are informational and never add a named package,
-  increase hidden counts or establish HMA/KernelSU identity. A negative cannot exclude hiding.
+- Interpretation: verified experimental discrepancies are warning-level across the card, method row,
+  runtime header, impact row and exported report. They never add a named package, increase hidden
+  counts or establish HMA/KernelSU identity. A negative cannot exclude hiding.
   Task/permission UID intersections are annotated without changing severity or counting their shared
   package-association dependency as independent evidence. The original HH timing classifier is not
   implemented: the new permission path lacks its caller-filtered branch, and no timing ordering or
   thresholds have been measured for the old implementation.
   Android 17 has source verification and JVM regression coverage; its runtime behavior has not yet
   been validated on a device. The device validation below remains Android 16 coverage.
+- Field report (2026-11-30): the project maintainer reports that Protectt.ai already uses the
+  UID permission/package-association comparison technique. This is reported deployment context;
+  Protectt.ai's implementation was not independently examined for this change.
 
 ### Fresh UID association verification
 
@@ -439,7 +443,7 @@ INTERNET-granted subset. Both the full-visibility gate and non-instant permissio
 These observations used public APIs to establish platform behavior; the shipped Binder adapter's
 runtime validation is recorded separately below. Public Context.checkPermission documents a positive
 PID, so the research harness's implementation-verified -1 PID is not used by the shipped UID-only
-adapter. HMA-positive and OEM-device validation remain open; the result stays informational.
+adapter. HMA-positive and OEM-device validation remain open; a verified discrepancy is warning-level.
 
 ### Validation coverage
 
@@ -630,7 +634,24 @@ UIDs and zero repeatedly missing associations; all fresh package-query controls 
 validates generated proxy resolution, argument order, result decoding, partial coverage and
 integration/export on this stock emulator. It does not validate HMA-positive behavior or OEM devices.
 
-JVM regressions cover fresh changing associations, shared UID vetoes, INTERNET-only exclusion,
+At that time, JVM regressions covered fresh changing associations, shared UID vetoes, INTERNET-only exclusion,
 permission changes, failed final controls, missing private methods, permission denial, malformed
 Binder values, nested reflection-wrapped cancellation, zero coverage, candidate caps, secondary
 users, invalid/out-of-prefix evidence, informational presentation and correlation without escalation.
+
+### UID permission warning severity (2026-11-30)
+
+Verified UID permission/package-association discrepancies now produce WARN rather than INFO.
+Permission selection, the instant-definition gate, caller controls and scan limits are unchanged.
+INTERNET remains a caller control and does not qualify a foreign UID as a candidate.
+Presentation regression cases now assert warning status across the card, method row, runtime header,
+impact row and export without adding package hits or an HMA alert. These tests were not rerun for
+this change; no build or device validation was performed.
+
+### Android 17 QPR2 version gate (2026-11-30)
+
+The probe returns unsupported before UID scanning when Build.VERSION.SDK_INT_FULL >= 3700002.
+Android 17 QPR2's [release notes](https://developer.android.com/about/versions/17/qpr2/release-notes)
+identify API 37.2; [CINNAMON_BUN_2](https://developer.android.com/reference/android/os/Build.VERSION_CODES_FULL#CINNAMON_BUN_2)
+defines 3700002. SDK_INT_FULL is read only on API 36 and later. Earlier supported versions keep
+the existing comparison. Version-boundary tests were added but not run; no build or device validation.

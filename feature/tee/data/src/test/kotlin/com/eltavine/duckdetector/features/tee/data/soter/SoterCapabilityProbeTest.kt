@@ -19,8 +19,6 @@ package com.eltavine.duckdetector.features.tee.data.soter
 
 import com.eltavine.duckdetector.features.tee.domain.TeeSoterAnomalyKind
 import com.tencent.soter.core.SoterCore
-import com.tencent.soter.core.model.SoterCoreResult
-import com.tencent.soter.core.model.SoterPubKeyModel
 import com.tencent.soter.soterserver.SoterSessionResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +26,75 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoterCapabilityProbeTest {
+
+    @Test
+    fun `known absent ask can provision once then use alias scoped cleanup`() {
+        val client = FakeSoterClient(
+            true, SoterCore.IS_TREBLE, true, provisionAllowed = true,
+            askModelJson = CLEAN_MODEL_JSON, authGenerateSuccess = true, hasAuth = true,
+            authModelJson = CLEAN_MODEL_JSON,
+            sessionResult = SoterSessionResult().apply { resultCode = 0; session = 42L },
+        )
+        val state = probe(client).inspect()
+        assertEquals(1, client.provisionCalls)
+        assertTrue(state.available)
+        assertTrue(client.removeAuthCalled)
+        assertFalse(client.autoDeleteAskRequested)
+        assertTrue(client.authAliases.first().matches(Regex("[0-9a-f]{32}")))
+        assertEquals(5, client.authAliases.size)
+        assertEquals(1, client.authAliases.distinct().size)
+    }
+
+    @Test
+    fun `existing ask with unavailable model skips auth mutation`() {
+        val client = FakeSoterClient(true, SoterCore.IS_TREBLE, true, hasAsk = true)
+        val state = probe(client).inspect()
+        assertTrue(state.coverageLimited)
+        assertTrue(state.damaged)
+        assertFalse(client.removeAuthCalled)
+        assertFalse(client.initSighCalled)
+        assertEquals(0, client.resetCalls)
+    }
+
+    @Test
+    fun `unknown ask existence never creates or removes ask`() {
+        val client = FakeSoterClient(true, SoterCore.IS_TREBLE, true, askQueryFails = true)
+        val state = probe(client).inspect()
+        assertTrue(state.damaged)
+        assertTrue(state.coverageLimited)
+        assertFalse(client.removeAuthCalled)
+        assertEquals(0, client.resetCalls)
+    }
+
+    @Test
+    fun `failed auth generation resets ask once and provisions again`() {
+        val client = FakeSoterClient(
+            true, SoterCore.IS_TREBLE, true, hasAsk = true,
+            provisionAllowed = true, resetAllowed = true,
+            askModelJson = CLEAN_MODEL_JSON, authGenerateSuccess = true,
+            authFailuresBeforeSuccess = 1, hasAuth = true, authModelJson = CLEAN_MODEL_JSON,
+            sessionResult = SoterSessionResult().apply { resultCode = 0; session = 42L },
+        )
+        val state = probe(client).inspect()
+        assertEquals(1, client.resetCalls)
+        assertEquals(1, client.provisionCalls)
+        assertTrue(state.available)
+        assertTrue(state.summary.contains("askResetResult=true"))
+        assertFalse(client.autoDeleteAskRequested)
+    }
+
+    @Test
+    fun `persistent auth failure stays damaged and requests reset only once`() {
+        val client = FakeSoterClient(
+            true, SoterCore.IS_TREBLE, true, hasAsk = true,
+            askModelJson = CLEAN_MODEL_JSON, authGenerateSuccess = false,
+        )
+        val state = probe(client).inspect()
+        assertEquals(1, client.resetCalls)
+        assertEquals(0, client.provisionCalls)
+        assertTrue(state.damaged)
+        assertFalse(state.available)
+    }
 
     @Test
     fun `treble unreachable skips soter probe`() {
@@ -44,7 +111,6 @@ class SoterCapabilityProbeTest {
         assertFalse(state.available)
         assertTrue(state.summary.contains("Soter check skipped", ignoreCase = true))
         assertTrue(client.initTrebleCalled)
-        assertFalse(client.generateAskCalled)
         assertFalse(client.initSighCalled)
     }
 
@@ -103,8 +169,12 @@ class SoterCapabilityProbeTest {
         assertTrue(state.available)
         assertFalse(state.damaged)
         assertTrue(state.anomalies.isEmpty())
+        assertTrue(state.summary.contains("keyPrep askQuery=true"))
+        assertTrue(state.summary.contains("signing resultCode="))
+        assertTrue(state.summary.contains("ASK preserved"))
+        assertEquals(0, client.resetCalls)
         assertTrue(client.removeAuthCalled)
-        assertFalse(client.removeAskCalled)
+        assertFalse(client.autoDeleteAskRequested)
     }
 
     @Test
@@ -176,8 +246,7 @@ class SoterCapabilityProbeTest {
             nativeSupport = true,
             coreType = SoterCore.IS_TREBLE,
             trebleConnected = true,
-            hasAsk = false,
-            askGenerateSuccess = true,
+            hasAsk = true,
             askModelJson = CLEAN_MODEL_JSON,
             authGenerateSuccess = true,
             hasAuth = true,
@@ -200,13 +269,12 @@ class SoterCapabilityProbeTest {
     }
 
     @Test
-    fun `key preparation failure becomes damaged`() {
+    fun `absent ASK without provisioning fails active check`() {
         val client = FakeSoterClient(
             nativeSupport = true,
             coreType = SoterCore.IS_TREBLE,
             trebleConnected = true,
             hasAsk = false,
-            askGenerateSuccess = false,
             authGenerateSuccess = false,
             hasAuth = false,
         )
@@ -218,7 +286,8 @@ class SoterCapabilityProbeTest {
         assertFalse(state.signSessionAvailable)
         assertFalse(state.available)
         assertTrue(state.damaged)
-        assertTrue(client.generateAskCalled)
+        assertTrue(state.coverageLimited)
+        assertFalse(client.removeAuthCalled)
         assertFalse(client.initSighCalled)
     }
 
@@ -255,90 +324,6 @@ class SoterCapabilityProbeTest {
             session = 42L
         },
     )
-}
-
-private class FakeSoterClient(
-    private val nativeSupport: Boolean,
-    private val coreType: Int,
-    private val trebleConnected: Boolean,
-    private var hasAsk: Boolean = false,
-    private val askGenerateSuccess: Boolean = false,
-    private val askModelJson: String? = null,
-    private val authGenerateSuccess: Boolean = false,
-    private val hasAuth: Boolean = false,
-    private val authModelJson: String? = null,
-    private val sessionResult: SoterSessionResult? = null,
-) : SoterClient {
-
-    var initTrebleCalled = false
-    var generateAskCalled = false
-    var initSighCalled = false
-    var removeAuthCalled = false
-    var removeAskCalled = false
-    var trebleUid: Int? = null
-    var trebleUidSetBeforeInit = false
-
-    override fun setTrebleUid(uid: Int) {
-        trebleUid = uid
-        trebleUidSetBeforeInit = !initTrebleCalled
-    }
-
-    override fun tryToInitSoterBeforeTreble() = Unit
-
-    override fun tryToInitSoterTreble() {
-        initTrebleCalled = true
-    }
-
-    override fun setUp() = Unit
-
-    override fun isNativeSupportSoter(): Boolean = nativeSupport
-
-    override fun getSoterCoreType(): Int = coreType
-
-    override fun isTrebleServiceConnected(): Boolean = trebleConnected
-
-    override fun isSupportFingerprint(): Boolean = false
-
-    override fun isSystemHasFingerprint(): Boolean = false
-
-    override fun isSupportBiometric(biometricType: Int): Boolean = false
-
-    override fun isSystemHasBiometric(biometricType: Int): Boolean = false
-
-    override fun hasAppGlobalSecureKey(): Boolean = hasAsk
-
-    override fun generateAppGlobalSecureKey(): SoterCoreResult? {
-        generateAskCalled = true
-        hasAsk = askGenerateSuccess
-        return if (askGenerateSuccess) SoterCoreResult(0) else SoterCoreResult(6, "ask failed")
-    }
-
-    override fun getAppGlobalSecureKeyModel(): SoterPubKeyModel? =
-        askModelJson?.let { SoterPubKeyModel(it, "") }
-
-    override fun generateAuthKey(alias: String): SoterCoreResult? =
-        if (authGenerateSuccess) SoterCoreResult(0) else SoterCoreResult(6, "auth failed")
-
-    override fun hasAuthKey(alias: String): Boolean = hasAuth
-
-    override fun getAuthKeyModel(alias: String): SoterPubKeyModel? =
-        authModelJson?.let { SoterPubKeyModel(it, "") }
-
-    override fun initSigh(alias: String, challenge: String): SoterSessionResult? {
-        initSighCalled = true
-        return sessionResult
-    }
-
-    override fun removeAuthKey(alias: String, autoDeleteAsk: Boolean): SoterCoreResult? {
-        removeAuthCalled = true
-        return SoterCoreResult(0)
-    }
-
-    override fun removeAppGlobalSecureKey(): SoterCoreResult? {
-        removeAskCalled = true
-        hasAsk = false
-        return SoterCoreResult(0)
-    }
 }
 
 private const val TEST_UID = 10234
